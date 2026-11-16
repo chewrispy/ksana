@@ -106,6 +106,9 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 .range{display:flex;gap:6px;margin:14px 0 6px}
 .recap-preview{width:100%;height:170px;font-size:13px;line-height:1.6;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--sub);resize:none;outline:0;margin-top:10px;font-family:var(--sans)}
 .recap-steps{font-size:13px;color:var(--sub);line-height:1.8;margin-top:14px}
+.mini.past .t{white-space:pre-wrap;-webkit-line-clamp:3;font-family:var(--serif);font-size:14px;line-height:1.7;margin-top:4px}
+.mini.past.open .t{-webkit-line-clamp:unset;display:block}
+.recap-steps{white-space:pre-line}
 .act.link{display:inline-block;text-decoration:none;color:var(--ink)}
 .seg{display:flex;background:var(--line);border-radius:12px;padding:3px;margin-bottom:18px}
 .seg button{flex:1;padding:8px 0;border-radius:9px;font-size:14px;color:var(--sub);font-weight:500}
@@ -245,7 +248,7 @@ async function initStore() {
 
 /* ---------- backup (device storage only) ---------- */
 $("exportBtn").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify({ app: "ksana", version: 1, exportedAt: Date.now(), items }, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ app: "ksana", version: 2, exportedAt: Date.now(), items, recaps: loadRecaps() }, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   const d = new Date();
   a.href = URL.createObjectURL(blob);
@@ -259,6 +262,10 @@ $("importFile").addEventListener("change", async e => {
   try {
     const data = JSON.parse(await f.text());
     const incoming = Array.isArray(data) ? data : data.items;
+    if (Array.isArray(data.recaps)) {
+      const cur = loadRecaps(), ids = new Set(cur.map(r => r.id));
+      saveRecaps([...cur, ...data.recaps.filter(r => r && r.id && !ids.has(r.id))].sort((a, b) => b.createdAt - a.createdAt));
+    }
     if (!Array.isArray(incoming)) throw 0;
     let added = 0;
     for (const it of incoming) {
@@ -600,11 +607,19 @@ function recapItems() {
 function recapPrompt(list) {
   const num = new Map(list.map((x, i) => [x.id, i + 1]));
   const range = list.length ? `${md(list[0].createdAt)} ~ ${md(list[list.length - 1].createdAt)}` : "";
+  let lastMonth = "";
   const body = list.map((x, i) => {
+    const d = new Date(x.createdAt), mk = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
+    const head = mk !== lastMonth ? `■ ${mk}\n\n` : ""; lastMonth = mk;
     const links = (x.links || []).map(l => num.get(l)).filter(Boolean);
     const ref = links.length ? ` (엮인 찰나: ${links.map(n => "#" + n).join(", ")})` : "";
-    return `[${i + 1}] ${when(x.createdAt)}${ref}\n${x.text}`;
+    return `${head}[${i + 1}] ${when(x.createdAt)}${ref}\n${x.text}`;
   }).join("\n\n");
+  const prev = loadRecaps()[0];
+  const prevBlock = prev ? `
+
+— 지난번 정리 (${md(prev.createdAt)}, ${prev.label}) —
+${prev.text.slice(0, 3000)}` : "";
   return `아래는 내가 '보미의 찰나'라는 앱에 남긴 메모들이야. 그날 있었던 일을 적는 일기가 아니라, 순간순간 떠오른 생각 조각들이야.
 
 이걸 읽고 다음을 정리해줘.
@@ -612,13 +627,20 @@ function recapPrompt(list) {
 2. 생각이 향하는 쪽: 질문·고민 단계인지, 계획·실행 쪽으로 넘어가고 있는지, 같은 자리를 맴도는지.
 3. 다시 찾아온 생각: 시간 차를 두고 다시 나온 생각이 있다면.
 4. 엮어볼 만한 조각: 아직 이어지지 않았지만 같이 보면 좋을 찰나들.
+5. 흐름과 변화: 앞부분과 최근을 비교해서 관심사나 고민이 어디서 어디로 옮겨갔는지, 새로 생긴 것과 사라진 것.${prev ? " 맨 아래 '지난번 정리'와도 비교해서 그때와 달라진 점을 짚어줘." : ""}
 
 메모가 적으면 단정하지 말고 '지금까지 보이는 것'으로 가볍게 말해줘. 판단이나 조언보다는 거울처럼 비춰주는 말투로, 짧게.
 
 — 찰나 ${list.length}개 (${range}) —
 
-${body}`;
+${body}${prevBlock}`;
 }
+
+/* 지난 정리들: Claude가 정리해 준 결과를 붙여넣어 남겨두면 다음 정리 때 비교해요 */
+const RECAP_KEY = "chalna.recaps.v1";
+function loadRecaps() { try { return JSON.parse(localStorage.getItem(RECAP_KEY) || "[]"); } catch { return []; } }
+function saveRecaps(list) { try { localStorage.setItem(RECAP_KEY, JSON.stringify(list)); return true; } catch { return false; } }
+const rangeLabel = () => recapDays ? `최근 ${recapDays}일` : "전체";
 
 function openRecap() {
   openId = null;
@@ -650,7 +672,40 @@ function openRecap() {
       else toast("위 글을 길게 눌러 전체 선택 후 복사해 주세요");
     });
     acts.append(copy, open); body.append(acts);
-    body.append(el("p", "recap-steps", "① 복사하기 → ② Claude 열기 → ③ 새 대화에 붙여넣고 보내기"));
+    body.append(el("p", "recap-steps", "① 복사하기 → ② Claude 열기 → ③ 새 대화에 붙여넣고 보내기" + (loadRecaps().length ? "\n지난번 정리도 함께 담겨서, 무엇이 달라졌는지 비교해 줘요." : "")));
+  }
+
+  const keep = el("div", "sec");
+  keep.append(el("h4", null, "④ Claude의 정리를 여기 남겨두기"));
+  keep.append(el("p", "recap-steps", "남겨둔 정리가 쌓이면 시간에 따라 관심사가 어떻게 변해왔는지 볼 수 있어요."));
+  const ta = el("textarea", "recap-preview"); ta.placeholder = "Claude의 답을 복사해서 붙여넣어 주세요"; ta.style.color = "var(--ink)";
+  const keepBtn = el("button", "act primary", "남기기"); keepBtn.style.marginTop = "8px";
+  keepBtn.addEventListener("click", () => {
+    const t = ta.value.trim(); if (!t) { ta.focus(); return; }
+    const all = loadRecaps();
+    all.unshift({ id: uid(), createdAt: Date.now(), label: rangeLabel(), count: recapItems().length, text: t });
+    if (saveRecaps(all)) { toast("오늘의 정리를 남겼어요"); openRecap(); } else toast("남기지 못했어요");
+  });
+  keep.append(ta, keepBtn); body.append(keep);
+
+  const past = loadRecaps();
+  if (past.length) {
+    const sec = el("div", "sec");
+    sec.append(el("h4", null, `지난 요즘의 보미 · ${past.length}번`));
+    past.forEach(r => {
+      const row = el("div", "mini past");
+      const b = el("button", "body"); b.style.textAlign = "left";
+      const t = el("div", "t", r.text); const w = el("div", "w", `${when(r.createdAt).replace("의 찰나", "")} · ${r.label} 찰나 ${r.count}개`);
+      b.append(w, t);
+      b.addEventListener("click", () => row.classList.toggle("open"));
+      const del = el("button", "unlink", "지우기");
+      del.addEventListener("click", () => {
+        if (del.dataset.sure) { saveRecaps(loadRecaps().filter(x => x.id !== r.id)); openRecap(); }
+        else { del.dataset.sure = "1"; del.textContent = "정말?"; }
+      });
+      row.append(b, del); sec.append(row);
+    });
+    body.append(sec);
   }
   $("dim").classList.add("on"); $("sheet").classList.add("on"); $("sheet").scrollTop = 0;
 }
