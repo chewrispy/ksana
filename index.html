@@ -120,6 +120,10 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 .map-empty.on{display:flex}
 .map-zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
 .map-zoom button{width:34px;height:34px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:17px;color:var(--ink)}
+.tl{display:flex;align-items:center;gap:10px;margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:8px 12px}
+.tl-play{width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;flex:none}
+#tlRange{flex:1;accent-color:var(--accent);min-width:0}
+.tl-label{font-size:12px;color:var(--sub);white-space:nowrap;min-width:84px;text-align:right}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--sub);margin-top:12px;align-items:center}
 .legend span{display:flex;align-items:center;gap:6px}
 .legend i{display:inline-block;width:18px;height:0;border-top:2px solid var(--accent)}
@@ -168,6 +172,11 @@ textarea::placeholder{color:var(--sub);opacity:.7}
       <canvas id="mapCanvas"></canvas>
       <div class="map-empty" id="mapEmpty">찰나가 몇 개 더 쌓이면<br>생각들이 이어지기 시작해요</div>
       <div class="map-zoom"><button id="zoomIn" aria-label="확대">+</button><button id="zoomOut" aria-label="축소">−</button><button id="zoomFit" aria-label="전체 보기">⤢</button></div>
+    </div>
+    <div class="tl" id="tl">
+      <button class="tl-play" id="tlPlay" aria-label="처음부터 재생">▶</button>
+      <input type="range" id="tlRange" min="0" max="0" value="0" aria-label="시간">
+      <div class="tl-label" id="tlLabel">지금</div>
     </div>
     <div class="legend">
       <span><i class="lg-solid"></i>엮은 생각</span>
@@ -718,6 +727,7 @@ function setView(v) {
   document.querySelectorAll("#seg button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   $("listView").hidden = v !== "list";
   $("mapView").hidden = v !== "map";
+  if (v !== "map") { tlStop(); timeCut = null; }
   if (v === "map") { mapResize(); mapRefresh(true); }
 }
 
@@ -807,6 +817,7 @@ function kick(a = .6) { alpha = Math.max(alpha, a); if (!raf) raf = requestAnima
 function mapRefresh(fit) {
   buildGraph();
   $("mapEmpty").classList.toggle("on", items.length < 2);
+  tlSync();
   if (fit) { alpha = 1; for (let i = 0; i < 400; i++) { step(); alpha *= .99; } fitView(); draw(); kick(.05); }
   else kick(.4);
 }
@@ -825,44 +836,91 @@ function draw() {
   const C = { ink: css("--ink"), sub: css("--sub"), acc: css("--accent"), surf: css("--surface") };
   ctx.clearRect(0, 0, W, H);
   ctx.save(); ctx.translate(cam.x, cam.y); ctx.scale(cam.k, cam.k);
-  const focus = hoverId || null;
+  // 타임랩스: timeCut 이전에 남긴 찰나만 보여요 (위치는 전체 지도 기준으로 고정)
+  const ref = timeCut ?? Date.now();
+  const shown = nodes.filter(n => n.it.createdAt <= ref);
+  const vis = new Set(shown.map(n => n.id));
+  const vEdges = edges.filter(e => vis.has(e.a) && vis.has(e.b));
+  const vDeg = new Map();
+  vEdges.forEach(e => { vDeg.set(e.a, (vDeg.get(e.a) || 0) + 1); vDeg.set(e.b, (vDeg.get(e.b) || 0) + 1); });
+  const rOf = n => 5 + Math.sqrt(vDeg.get(n.id) || 0) * 3.2;
+  const fadeOf = n => Math.max(.3, 1 - (ref - n.it.createdAt) / 86400000 / (timeCut == null ? 240 : 90));
+  const newest = timeCut == null ? null : shown.reduce((m, n) => !m || n.it.createdAt > m.it.createdAt ? n : m, null);
+  const focus = hoverId && vis.has(hoverId) ? hoverId : null;
   const near = new Set();
-  if (focus) edges.forEach(e => { if (e.a === focus) near.add(e.b); if (e.b === focus) near.add(e.a); });
-  for (const e of edges) {
+  if (focus) vEdges.forEach(e => { if (e.a === focus) near.add(e.b); if (e.b === focus) near.add(e.a); });
+  for (const e of vEdges) {
     const a = pos.get(e.a), b = pos.get(e.b); if (!a || !b) continue;
     const on = focus && (e.a === focus || e.b === focus);
-    ctx.globalAlpha = focus ? (on ? .9 : .12) : (e.kind === "link" ? .7 : .45);
+    const fresh = newest && (e.a === newest.id || e.b === newest.id);
+    ctx.globalAlpha = focus ? (on ? .9 : .12) : fresh ? .95 : (e.kind === "link" ? .7 : .45);
     ctx.strokeStyle = e.kind === "link" ? C.acc : C.sub;
     ctx.lineWidth = (e.kind === "link" ? 1.8 : 1.1) / Math.sqrt(cam.k);
     ctx.setLineDash(e.kind === "link" ? [] : [4 / cam.k, 4 / cam.k]);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
   ctx.setLineDash([]);
-  for (const n of nodes) {
+  for (const n of shown) {
     const dim = focus && n.id !== focus && !near.has(n.id);
-    ctx.globalAlpha = dim ? .15 : n.fade;
-    ctx.fillStyle = n.deg ? C.acc : C.sub;
-    ctx.beginPath(); ctx.arc(n.p.x, n.p.y, n.r, 0, Math.PI * 2); ctx.fill();
-    if (n.id === focus) { ctx.globalAlpha = 1; ctx.strokeStyle = C.ink; ctx.lineWidth = 2 / cam.k; ctx.stroke(); }
+    ctx.globalAlpha = dim ? .15 : fadeOf(n);
+    ctx.fillStyle = vDeg.get(n.id) ? C.acc : C.sub;
+    ctx.beginPath(); ctx.arc(n.p.x, n.p.y, rOf(n), 0, Math.PI * 2); ctx.fill();
+    if (n.id === focus || n === newest) {
+      ctx.globalAlpha = 1; ctx.strokeStyle = n === newest ? C.acc : C.ink; ctx.lineWidth = 2 / cam.k;
+      ctx.beginPath(); ctx.arc(n.p.x, n.p.y, rOf(n) + (n === newest ? 5 / cam.k : 0), 0, Math.PI * 2); ctx.stroke();
+    }
   }
-  // 글씨: 크게 볼 때, 또는 큰 점/선택된 점
+  // 글씨: 크게 볼 때, 큰 점, 선택된 점, 타임랩스에서 막 생긴 점
   ctx.font = `${12 / cam.k}px ${css("--sans")}`; ctx.textAlign = "center"; ctx.textBaseline = "top";
-  for (const n of nodes) {
-    const show = n.id === focus || near.has(n.id) || (!focus && (cam.k > 2 || n.deg >= (nodes.length < 40 ? 2 : 4)));
+  for (const n of shown) {
+    const d = vDeg.get(n.id) || 0;
+    const show = n.id === focus || near.has(n.id) || n === newest || (!focus && !newest && (cam.k > 2 || d >= (nodes.length < 40 ? 2 : 4)));
     if (!show) continue;
     const label = n.it.text.replace(/https?:\/\/\S+/g, "🔗").replace(/\s+/g, " ").slice(0, 14) + (n.it.text.length > 14 ? "…" : "");
-    ctx.globalAlpha = n.id === focus ? 1 : .8;
-    ctx.lineWidth = 3 / cam.k; ctx.strokeStyle = C.surf; ctx.strokeText(label, n.p.x, n.p.y + n.r + 3 / cam.k);
-    ctx.fillStyle = C.ink; ctx.fillText(label, n.p.x, n.p.y + n.r + 3 / cam.k);
+    const y = n.p.y + rOf(n) + (n === newest ? 8 : 3) / cam.k;
+    ctx.globalAlpha = n.id === focus || n === newest ? 1 : .8;
+    ctx.lineWidth = 3 / cam.k; ctx.strokeStyle = C.surf; ctx.strokeText(label, n.p.x, y);
+    ctx.fillStyle = C.ink; ctx.fillText(label, n.p.x, y);
   }
   ctx.restore(); ctx.globalAlpha = 1;
 }
+
+/* 타임랩스: 찰나를 남긴 순서대로 하나씩 */
+let timeCut = null, tlTimer = 0, tlOrder = [];
+const tlRange = $("tlRange"), tlPlay = $("tlPlay"), tlLabel = $("tlLabel");
+function tlSync() {
+  tlOrder = [...items].sort((a, b) => a.createdAt - b.createdAt);
+  tlRange.max = Math.max(0, tlOrder.length - 1);
+  if (timeCut == null) tlRange.value = tlRange.max;
+  $("tl").style.display = tlOrder.length < 2 ? "none" : "";
+  tlShowLabel();
+}
+function tlShowLabel() {
+  const i = +tlRange.value;
+  if (timeCut == null) { tlLabel.textContent = `지금 · ${tlOrder.length}개`; return; }
+  tlLabel.textContent = `${md(tlOrder[i].createdAt)} · ${i + 1}개`;
+}
+function tlSet(i) {
+  i = Math.max(0, Math.min(tlOrder.length - 1, i));
+  tlRange.value = i;
+  timeCut = i >= tlOrder.length - 1 ? null : tlOrder[i].createdAt;
+  tlShowLabel(); draw();
+}
+function tlStop() { clearInterval(tlTimer); tlTimer = 0; tlPlay.textContent = "▶"; }
+tlRange.addEventListener("input", () => { tlStop(); tlSet(+tlRange.value); });
+tlPlay.addEventListener("click", () => {
+  if (tlTimer) { tlStop(); return; }
+  let i = timeCut == null ? 0 : +tlRange.value + 1;
+  tlSet(i); tlPlay.textContent = "❚❚";
+  const gap = Math.max(140, Math.min(700, 9000 / tlOrder.length));
+  tlTimer = setInterval(() => { i++; tlSet(i); if (i >= tlOrder.length - 1) tlStop(); }, gap);
+});
 
 /* 지도 조작: 끌어서 이동, 두 손가락/휠로 확대, 점 끌기, 점 누르면 열기 */
 const toWorld = (sx, sy) => ({ x: (sx - cam.x) / cam.k, y: (sy - cam.y) / cam.k });
 function hit(sx, sy) {
   const w = toWorld(sx, sy); let best = null, bd = Infinity;
-  for (const n of nodes) { const d = Math.hypot(n.p.x - w.x, n.p.y - w.y); if (d < Math.max(n.r + 6 / cam.k, 14 / cam.k) && d < bd) { bd = d; best = n; } }
+  for (const n of nodes) { if (timeCut != null && n.it.createdAt > timeCut) continue; const d = Math.hypot(n.p.x - w.x, n.p.y - w.y); if (d < Math.max(n.r + 6 / cam.k, 14 / cam.k) && d < bd) { bd = d; best = n; } }
   return best;
 }
 const ptrs = new Map();
