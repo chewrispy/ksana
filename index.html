@@ -100,6 +100,13 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 .picker-list{max-height:40vh;overflow:auto;margin-top:8px}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);font-size:13px;padding:9px 16px;border-radius:999px;opacity:0;transition:.25s;z-index:20;pointer-events:none}
 .toast.on{opacity:1;transform:translateX(-50%)}
+.recap-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin-top:22px;padding:13px 16px;border-radius:16px;background:var(--accent-soft);text-align:left}
+.recap-btn span{font-family:var(--serif);font-weight:700;font-size:16px;color:var(--accent)}
+.recap-btn small{font-size:12px;color:var(--sub)}
+.range{display:flex;gap:6px;margin:14px 0 6px}
+.recap-preview{width:100%;height:170px;font-size:13px;line-height:1.6;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--sub);resize:none;outline:0;margin-top:10px;font-family:var(--sans)}
+.recap-steps{font-size:13px;color:var(--sub);line-height:1.8;margin-top:14px}
+.act.link{display:inline-block;text-decoration:none;color:var(--ink)}
 .seg{display:flex;background:var(--line);border-radius:12px;padding:3px;margin-bottom:18px}
 .seg button{flex:1;padding:8px 0;border-radius:9px;font-size:14px;color:var(--sub);font-weight:500}
 .seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -147,6 +154,7 @@ textarea::placeholder{color:var(--sub);opacity:.7}
     <div id="echoList"></div>
   </section>
 
+  <button class="recap-btn" id="recapBtn"><span>✦ 요즘의 보미</span><small>최근 찰나를 Claude에게 정리 부탁하기</small></button>
   <div class="tools"><input class="search" id="search" type="search" placeholder="찰나 찾기"></div>
   <div class="tags" id="tags"></div>
   <div class="feed" id="feed"></div>
@@ -574,6 +582,77 @@ function renderSheet() {
     });
     body.append(sec);
   }
+}
+
+/* ---------- 요즘의 보미: Claude에게 정리 부탁하기 ---------- */
+let recapDays = 30;
+$("recapBtn").addEventListener("click", openRecap);
+
+function md(ms) { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일`; }
+function recapItems() {
+  const asc = [...items].sort((a, b) => a.createdAt - b.createdAt);
+  let list = recapDays ? asc.filter(x => Date.now() - x.createdAt <= recapDays * 86400000) : asc;
+  // 너무 길면 최근 것부터 담아요
+  const out = []; let len = 0;
+  for (let i = list.length - 1; i >= 0; i--) { len += list[i].text.length + 30; if (len > 12000 && out.length >= 5) break; out.unshift(list[i]); }
+  return out;
+}
+function recapPrompt(list) {
+  const num = new Map(list.map((x, i) => [x.id, i + 1]));
+  const range = list.length ? `${md(list[0].createdAt)} ~ ${md(list[list.length - 1].createdAt)}` : "";
+  const body = list.map((x, i) => {
+    const links = (x.links || []).map(l => num.get(l)).filter(Boolean);
+    const ref = links.length ? ` (엮인 찰나: ${links.map(n => "#" + n).join(", ")})` : "";
+    return `[${i + 1}] ${when(x.createdAt)}${ref}\n${x.text}`;
+  }).join("\n\n");
+  return `아래는 내가 '보미의 찰나'라는 앱에 남긴 메모들이야. 그날 있었던 일을 적는 일기가 아니라, 순간순간 떠오른 생각 조각들이야.
+
+이걸 읽고 다음을 정리해줘.
+1. 요즘 꽂혀 있는 것: 반복되거나 마음이 머무는 주제 2~3개. 각각 근거가 된 찰나 번호를 붙여줘.
+2. 생각이 향하는 쪽: 질문·고민 단계인지, 계획·실행 쪽으로 넘어가고 있는지, 같은 자리를 맴도는지.
+3. 다시 찾아온 생각: 시간 차를 두고 다시 나온 생각이 있다면.
+4. 엮어볼 만한 조각: 아직 이어지지 않았지만 같이 보면 좋을 찰나들.
+
+메모가 적으면 단정하지 말고 '지금까지 보이는 것'으로 가볍게 말해줘. 판단이나 조언보다는 거울처럼 비춰주는 말투로, 짧게.
+
+— 찰나 ${list.length}개 (${range}) —
+
+${body}`;
+}
+
+function openRecap() {
+  openId = null;
+  const body = $("sheetBody"); body.textContent = "";
+  body.append(el("div", "s-when", "요즘의 보미"));
+  body.append(el("div", "s-text", "최근 찰나를 Claude에게 넘겨서\n요즘 무엇에 꽂혀 있는지 정리해 볼게요."));
+  const range = el("div", "range");
+  [[7, "최근 7일"], [30, "최근 30일"], [0, "전체"]].forEach(([d, label]) => {
+    const c = el("button", "chip" + (d === recapDays ? " on" : ""), label);
+    c.addEventListener("click", () => { recapDays = d; openRecap(); });
+    range.append(c);
+  });
+  body.append(range);
+  const list = recapItems();
+  if (!list.length) {
+    body.append(el("p", "recap-steps", "이 기간에 남긴 찰나가 없어요. 기간을 넓혀 보세요."));
+  } else {
+    const text = recapPrompt(list);
+    body.append(el("p", "recap-steps", `찰나 ${list.length}개가 담겨요` + (list.length < 5 ? " · 적어도 지금까지의 흐름은 볼 수 있어요" : "")));
+    const pv = el("textarea", "recap-preview"); pv.readOnly = true; pv.value = text; body.append(pv);
+    const acts = el("div", "actions");
+    const copy = el("button", "act primary", "복사하기");
+    const open = el("a", "act link", "Claude 열기 ↗"); open.href = "https://claude.ai/new"; open.target = "_blank"; open.rel = "noopener";
+    copy.addEventListener("click", async () => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+      if (!ok) { pv.focus(); pv.select(); try { ok = document.execCommand("copy"); } catch {} }
+      if (ok) { copy.textContent = "복사했어요 ✓"; toast("Claude 앱에 붙여넣어 주세요"); }
+      else toast("위 글을 길게 눌러 전체 선택 후 복사해 주세요");
+    });
+    acts.append(copy, open); body.append(acts);
+    body.append(el("p", "recap-steps", "① 복사하기 → ② Claude 열기 → ③ 새 대화에 붙여넣고 보내기"));
+  }
+  $("dim").classList.add("on"); $("sheet").classList.add("on"); $("sheet").scrollTop = 0;
 }
 
 /* ---------- 생각 지도 ---------- */
