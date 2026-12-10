@@ -116,9 +116,21 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 .seg button{flex:1;padding:8px 0;border-radius:9px;font-size:14px;color:var(--sub);font-weight:500}
 .seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .map-box{position:relative;height:min(68vh,620px);background:var(--surface);border:1px solid var(--line);border-radius:20px;overflow:hidden;touch-action:none}
-#mapCanvas{width:100%;height:100%;display:block;cursor:grab}
+#mapCanvas{width:100%;height:100%;display:block;cursor:grab;position:relative;z-index:1}
 #mapCanvas.dragging{cursor:grabbing}
-.map-empty{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;font-family:var(--serif);color:var(--sub);font-size:15px;line-height:1.8;pointer-events:none}
+#mapView:not([hidden]){position:fixed;inset:0;z-index:4;background:#05060d}
+#mapView .map-box{height:100%;border:0;border-radius:0;background:radial-gradient(ellipse at 25% 15%,#1b2446 0%,transparent 55%),radial-gradient(ellipse at 85% 85%,#2a1838 0%,transparent 50%),#05060d}
+.map-stars{position:absolute;inset:0;pointer-events:none;opacity:.9;background-image:radial-gradient(1px 1px at 12px 20px,#fff,transparent),radial-gradient(1px 1px at 88px 64px,#dfe8ff,transparent),radial-gradient(1.5px 1.5px at 150px 130px,#fff6e0,transparent),radial-gradient(1px 1px at 40px 150px,#fff,transparent),radial-gradient(1px 1px at 190px 30px,#cfdcff,transparent),radial-gradient(1px 1px at 230px 170px,#fff,transparent);background-size:260px 220px}
+body:has(#mapView:not([hidden])) #seg{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:50%;transform:translateX(-50%);width:min(420px,calc(100% - 32px));z-index:6;background:rgba(14,18,34,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:14px;margin:0}
+body:has(#mapView:not([hidden])) #seg button{color:#9fb0d6}
+body:has(#mapView:not([hidden])) #seg button.on{background:rgba(255,255,255,.14);color:#f4f1ea;box-shadow:none}
+#mapView .tl{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 14px);margin:0;background:rgba(14,18,34,.6);border-color:rgba(255,255,255,.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);z-index:3}
+#mapView .tl-label{color:#9fb0d6}
+#mapView .tl-play{background:#f4f1ea;color:#05060d}
+#mapView .map-zoom{bottom:auto;top:calc(env(safe-area-inset-top) + 72px);right:12px}
+#mapView .map-zoom button{background:rgba(14,18,34,.6);border-color:rgba(255,255,255,.12);color:#e8ecf6;backdrop-filter:blur(8px)}
+.float-add{position:absolute;left:14px;top:calc(env(safe-area-inset-top) + 72px);z-index:5;width:44px;height:44px;border-radius:50%;background:#f4f1ea;color:#05060d;font-size:24px;line-height:1;box-shadow:0 0 22px rgba(255,220,170,.45)}
+.map-empty{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;font-family:var(--serif);color:#9fb0d6;font-size:15px;line-height:1.8;pointer-events:none}
 .map-empty.on{display:flex}
 .map-zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
 .map-zoom button{width:34px;height:34px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:17px;color:var(--ink)}
@@ -172,7 +184,9 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 
   <div id="mapView" hidden>
     <div class="map-box" id="mapBox">
+      <div class="map-stars"></div>
       <canvas id="mapCanvas"></canvas>
+      <button class="float-add" id="floatAdd" aria-label="찰나 남기기">+</button>
       <div class="map-empty" id="mapEmpty">찰나가 몇 개 더 쌓이면<br>생각들이 이어지기 시작해요</div>
       <div class="map-zoom"><button id="zoomIn" aria-label="확대">+</button><button id="zoomOut" aria-label="축소">−</button><button id="zoomFit" aria-label="전체 보기">⤢</button></div>
     </div>
@@ -409,6 +423,7 @@ $("pasteLink").addEventListener("click", async () => {
 function openComposer() { $("composer").hidden = false; $("newBtn").hidden = true; }
 function closeComposer() { $("composer").hidden = true; $("newBtn").hidden = false; }
 $("newBtn").addEventListener("click", () => { openComposer(); input.focus(); });
+$("floatAdd").addEventListener("click", () => { setView("list"); openComposer(); input.focus(); });
 $("replyX").addEventListener("click", () => setReply(null));
 $("echoX").addEventListener("click", () => $("echo").classList.remove("on"));
 
@@ -840,7 +855,7 @@ function fitView() {
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function draw() {
   if (view !== "map") return;
-  const C = { ink: css("--ink"), sub: css("--sub"), acc: css("--accent"), surf: css("--surface") };
+  const C = { ink: "#eef3ff", sub: "#9fb3da", acc: "#ffd7a8", surf: "#05060d", glow: "#ffe3b8", link: "#ffb37a", sim: "#7d93c4" };
   ctx.clearRect(0, 0, W, H);
   ctx.save(); ctx.translate(cam.x, cam.y); ctx.scale(cam.k, cam.k);
   // 타임랩스: timeCut 이전에 남긴 찰나만 보여요 (위치는 전체 지도 기준으로 고정)
@@ -861,12 +876,13 @@ function draw() {
     const on = focus && (e.a === focus || e.b === focus);
     const fresh = newest && (e.a === newest.id || e.b === newest.id);
     ctx.globalAlpha = focus ? (on ? .9 : .12) : fresh ? .95 : (e.kind === "link" ? .7 : .45);
-    ctx.strokeStyle = e.kind === "link" ? C.acc : C.sub;
+    ctx.strokeStyle = e.kind === "link" ? C.link : C.sim;
     ctx.lineWidth = (e.kind === "link" ? 1.8 : 1.1) / Math.sqrt(cam.k);
     ctx.setLineDash(e.kind === "link" ? [] : [4 / cam.k, 4 / cam.k]);
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   }
   ctx.setLineDash([]);
+  ctx.shadowColor = C.glow; ctx.shadowBlur = 16;
   for (const n of shown) {
     const dim = focus && n.id !== focus && !near.has(n.id);
     ctx.globalAlpha = dim ? .15 : fadeOf(n);
@@ -877,6 +893,7 @@ function draw() {
       ctx.beginPath(); ctx.arc(n.p.x, n.p.y, rOf(n) + (n === newest ? 5 / cam.k : 0), 0, Math.PI * 2); ctx.stroke();
     }
   }
+  ctx.shadowBlur = 0;
   // 글씨: 크게 볼 때, 큰 점, 선택된 점, 타임랩스에서 막 생긴 점
   ctx.font = `${12 / cam.k}px ${css("--sans")}`; ctx.textAlign = "center"; ctx.textBaseline = "top";
   for (const n of shown) {
