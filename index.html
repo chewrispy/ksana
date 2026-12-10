@@ -75,6 +75,9 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 .lnk{color:var(--accent);text-decoration:none;background:var(--accent-soft);border-radius:6px;padding:1px 6px;font-family:var(--sans);font-size:.82em;white-space:nowrap;max-width:100%;display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}
 .c-left{display:flex;align-items:center;gap:10px;min-width:0}
 .cues{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.cue-sug{display:none;flex-wrap:wrap;gap:6px;margin-top:8px}
+.cue-sug.on{display:flex}
+.cue.on{background:var(--ink);color:var(--bg);border-style:solid;border-color:var(--ink)}
 .cue{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--bg);border:1px dashed var(--line);color:var(--sub)}
 .attach{font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:5px 11px;white-space:nowrap}
 .card{cursor:pointer}
@@ -159,6 +162,7 @@ textarea::placeholder{color:var(--sub);opacity:.7}
       <button class="cue" type="button" data-cue="대상">🎯 대상</button>
       <button class="cue" type="button" data-cue="조건">⛅ 조건</button>
     </div>
+    <div class="cue-sug" id="cueSug"></div>
     <div class="c-foot">
       <div class="c-left"><button class="attach" id="pasteLink" type="button">🔗 링크</button><span class="hint" id="hint">실마리는 여러 개 붙일 수 있어요 (예: #장소/신월여의지하차도 #행위/밤운전)</span></div>
       <button class="save" id="save" disabled>남기기</button>
@@ -412,10 +416,39 @@ $("pasteLink").addEventListener("click", async () => {
   if (url) { insertAtCursor(url); toast("링크를 붙였어요"); }
   else { input.focus(); toast(clip ? "복사한 내용에 링크가 없어요" : "링크를 복사한 뒤 눌러 주세요"); }
 });
+/* 실마리: 버튼을 누르면 이전에 쓴 같은 종류 실마리를 칩으로 보여주고, 없으면 이름만 물어봐요 */
+const cueSug = $("cueSug");
+function closeCueSug() { cueSug.classList.remove("on"); cueSug.textContent = ""; document.querySelectorAll(".cue.on").forEach(c => c.classList.remove("on")); }
+function addCueTag(tag) { insertAtCursor("#" + tag); closeCueSug(); }
 $("cues").addEventListener("click", e => {
   const b = e.target.closest("[data-cue]");
   if (!b) return;
-  insertAtCursor("#" + b.dataset.cue + "/");
+  const kind = b.dataset.cue;
+  if (b.classList.contains("on")) { closeCueSug(); return; }
+  closeCueSug();
+  b.classList.add("on");
+  const cnt = new Map();
+  items.forEach(x => (x.tags || []).forEach(t => { if (t.startsWith(kind + "/")) cnt.set(t, (cnt.get(t) || 0) + 1); }));
+  const sorted = [...cnt.entries()].sort((a, c) => c[1] - a[1]).map(([t]) => t);
+  if (!sorted.length) {
+    const v = (window.prompt(kind + " 실마리 이름을 적어 주세요") || "").trim().replace(/[\s#.,!?]+/g, "");
+    if (v) addCueTag(kind + "/" + v); else closeCueSug();
+    return;
+  }
+  sorted.slice(0, 12).forEach(t => {
+    const c = el("button", "chip", "#" + t);
+    c.type = "button";
+    c.addEventListener("click", () => addCueTag(t));
+    cueSug.append(c);
+  });
+  const nw = el("button", "chip", "+ 새로 쓰기");
+  nw.type = "button";
+  nw.addEventListener("click", () => {
+    const v = (window.prompt(kind + " 실마리 이름을 적어 주세요") || "").trim().replace(/[\s#.,!?]+/g, "");
+    if (v) addCueTag(kind + "/" + v); else closeCueSug();
+  });
+  cueSug.append(nw);
+  cueSug.classList.add("on");
 });
 $("replyX").addEventListener("click", () => setReply(null));
 $("echoX").addEventListener("click", () => $("echo").classList.remove("on"));
