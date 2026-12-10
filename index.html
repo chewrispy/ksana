@@ -75,6 +75,8 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 .lnk{color:var(--accent);text-decoration:none;background:var(--accent-soft);border-radius:6px;padding:1px 6px;font-family:var(--sans);font-size:.82em;white-space:nowrap;max-width:100%;display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}
 .c-left{display:flex;align-items:center;gap:10px;min-width:0}
 .cues{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.cue-recent{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.cue-recent:empty{display:none}
 .cue-sug{display:none;flex-wrap:wrap;gap:6px;margin-top:8px}
 .cue-sug.on{display:flex}
 .cue.on{background:var(--ink);color:var(--bg);border-style:solid;border-color:var(--ink)}
@@ -162,6 +164,7 @@ textarea::placeholder{color:var(--sub);opacity:.7}
       <button class="cue" type="button" data-cue="대상">🎯 대상</button>
       <button class="cue" type="button" data-cue="조건">⛅ 조건</button>
     </div>
+    <div class="cue-recent" id="cueRecent"></div>
     <div class="cue-sug" id="cueSug"></div>
     <div class="c-foot">
       <div class="c-left"><button class="attach" id="pasteLink" type="button">🔗 링크</button><span class="hint" id="hint">실마리는 여러 개 붙일 수 있어요 (예: #장소/신월여의지하차도 #행위/밤운전)</span></div>
@@ -494,11 +497,23 @@ function showEcho(it) {
 /* ---------- feed ---------- */
 $("search").addEventListener("input", e => { query = e.target.value.trim().toLowerCase(); renderFeed(); });
 
+/* 자주 쓴 실마리를 입력창 아래에 바로 보여줘서 한 번에 넣을 수 있게 */
+function renderCueRecent() {
+  const box = $("cueRecent"); box.textContent = "";
+  const cnt = new Map();
+  items.forEach(x => (x.tags || []).forEach(t => { if (/^[^/]+\//.test(t)) cnt.set(t, (cnt.get(t) || 0) + 1); }));
+  [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).forEach(([t]) => {
+    const c = el("button", "chip", "#" + t);
+    c.type = "button";
+    c.addEventListener("click", () => insertAtCursor("#" + t));
+    box.append(c);
+  });
+}
 function render() {
   items.sort((a, b) => b.createdAt - a.createdAt);
   updateIdf();
   $("count").textContent = items.length ? `${items.length}개의 찰나` : "";
-  renderTags(); renderFeed();
+  renderTags(); renderFeed(); renderCueRecent();
   if (view === "map") mapRefresh();
   if (openId) { if (byId(openId)) renderSheet(); else closeSheet(); }
 }
