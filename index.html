@@ -156,11 +156,11 @@ body:has(#mapView:not([hidden])) #seg button.on{background:rgba(255,255,255,.14)
   </header>
 
   <nav class="seg" id="seg">
-    <button data-view="list" class="on">찰나</button>
-    <button data-view="map">생각 지도</button>
+    <button data-view="list">찰나</button>
+    <button data-view="map" class="on">생각 지도</button>
   </nav>
 
-  <div id="listView">
+  <div id="listView" hidden>
   <button class="recap-btn" id="recapBtn"><span>✦ 요즘의 보미</span><small>최근 찰나를 Claude에게 정리 부탁하기</small></button>
   <button class="new-btn" id="newBtn" type="button">+ 찰나 남기기</button>
   <section class="composer" id="composer" hidden>
@@ -742,7 +742,7 @@ function openRecap() {
 }
 
 /* ---------- 생각 지도 ---------- */
-let view = "list";
+let view = "map";
 document.querySelectorAll("#seg button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
 function setView(v) {
   view = v;
@@ -998,6 +998,7 @@ $("zoomFit").addEventListener("click", () => { fitView(); draw(); });
 
 /* ---------- boot ---------- */
 saveBtn.disabled = !input.value.trim(); autosize();
+setView("map");
 initStore();
 setTimeout(() => input.focus(), 300);
 if ("serviceWorker" in navigator && location.protocol === "https:" && !window.claude) {
