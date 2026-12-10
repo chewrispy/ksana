@@ -12,6 +12,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
 :root{
@@ -143,6 +144,7 @@ body:has(#mapView:not([hidden])) #seg button.on{background:rgba(255,255,255,.14)
 .legend i{display:inline-block;width:18px;height:0;border-top:2px solid var(--accent)}
 .legend i.lg-dash{border-top:2px dashed var(--sub)}
 .store-note{font-size:12px;color:var(--sub);text-align:center;margin-top:36px}
+.gdrive-row{display:flex;justify-content:center;margin-top:10px}
 .backup{display:none;justify-content:center;gap:8px;font-size:12px;color:var(--sub);margin-top:8px}
 .backup.on{display:flex}
 .backup button,.backup label{color:var(--sub);text-decoration:underline;cursor:pointer;font-size:12px}
@@ -202,6 +204,7 @@ body:has(#mapView:not([hidden])) #seg button.on{background:rgba(255,255,255,.14)
     </div>
   </div>
   <p class="store-note" id="storeNote"></p>
+  <div class="gdrive-row" id="gRow"><button class="attach" id="gBtn" type="button">구글 드라이브로 연결</button></div>
   <div class="backup" id="backup">
     <button id="exportBtn">백업 파일로 내보내기</button>
     <span>·</span>
@@ -255,8 +258,85 @@ function dbStore(db, uid) {
   };
 }
 
+/* ---------- 구글 드라이브 동기화: 앱 전용 숨은 공간(appDataFolder)에 찰나 파일 하나 ---------- */
+const GCID = "236374046056-vdpeijmhe2u2ktn35pnfflpqjro61qch.apps.googleusercontent.com";
+const GSCOPE = "https://www.googleapis.com/auth/drive.appdata";
+const GFILE = "chalna.json", GFLAG = "chalna.gdrive", TOMB_KEY = "chalna.tomb.v1";
+let gToken = null, gTokenClient = null, gFileId = null, gSaveT = 0;
+const gApi = (url, opt = {}) => fetch(url, { ...opt, headers: { Authorization: "Bearer " + gToken, ...(opt.headers || {}) } }).then(r => { if (!r.ok) throw new Error(String(r.status)); return r; });
+function tombs() { try { return JSON.parse(localStorage.getItem(TOMB_KEY) || "{}"); } catch { return {}; } }
+function mergeItems(remote, remoteTomb) {
+  const T = { ...tombs(), ...(remoteTomb || {}) };
+  const map = new Map();
+  [...items, ...remote].forEach(x => {
+    if (T[x.id]) return;
+    const o = map.get(x.id);
+    if (!o || (x.updatedAt || 0) >= (o.updatedAt || 0)) map.set(x.id, x);
+  });
+  items = [...map.values()];
+  localStorage.setItem(TOMB_KEY, JSON.stringify(T));
+}
+async function gPull() {
+  const r = await gApi("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id)&q=" + encodeURIComponent("name='" + GFILE + "'"));
+  const f = (await r.json()).files || [];
+  gFileId = f[0] ? f[0].id : null;
+  if (!gFileId) return;
+  const d = await (await gApi("https://www.googleapis.com/drive/v3/files/" + gFileId + "?alt=media")).json();
+  mergeItems(Array.isArray(d.items) ? d.items : [], d.tomb || {});
+}
+async function gPush() {
+  if (!gToken) return;
+  if (!gFileId) {
+    const r = await gApi("https://www.googleapis.com/drive/v3/files", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: GFILE, parents: ["appDataFolder"] }) });
+    gFileId = (await r.json()).id;
+  }
+  await gApi("https://www.googleapis.com/upload/drive/v3/files/" + gFileId + "?uploadType=media", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ app: "ksana", version: 3, items, tomb: tombs() }) });
+}
+function gSchedule() {
+  if (!gToken) return;
+  clearTimeout(gSaveT);
+  gSaveT = setTimeout(() => gPush().catch(() => toast("드라이브에 저장하지 못했어요. 연결 버튼을 다시 눌러 주세요")), 800);
+}
+function driveStore() {
+  return {
+    kind: "drive",
+    start(onChange) { lsStore.start(onChange); },
+    persist() { lsStore.persist(); gSchedule(); },
+    async put(it) { const i = items.findIndex(x => x.id === it.id); if (i >= 0) items[i] = it; else items.push(it); this.persist(); render(); },
+    async remove(id) { const t = tombs(); t[id] = Date.now(); localStorage.setItem(TOMB_KEY, JSON.stringify(t)); items = items.filter(x => x.id !== id); this.persist(); render(); }
+  };
+}
+function connectDrive(interactive) {
+  if (!(window.google && google.accounts && google.accounts.oauth2)) { toast("구글 로그인 준비 중이에요. 잠시 후 다시 눌러 주세요"); return; }
+  if (!gTokenClient) {
+    gTokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GCID, scope: GSCOPE,
+      callback: async r => {
+        if (r.error || !r.access_token) { toast("구글 연결을 완료하지 못했어요"); return; }
+        gToken = r.access_token;
+        localStorage.setItem(GFLAG, "1");
+        try {
+          await gPull();
+          lsStore.persist();
+          await gPush();
+          toast("구글 드라이브와 연결됐어요");
+        } catch { toast("드라이브에서 찰나를 가져오지 못했어요"); }
+        render(); setGBtn();
+      },
+      error_callback: () => {}
+    });
+  }
+  gTokenClient.requestAccessToken({ prompt: interactive ? "select_account" : "" });
+}
+function setGBtn() {
+  const on = !!gToken;
+  $("gBtn").textContent = on ? "구글 드라이브 연결됨 (다시 동기화)" : "구글 드라이브로 연결";
+}
+$("gBtn").addEventListener("click", () => connectDrive(true));
+
 async function initStore() {
   let chosen = lsStore;
+  if (localStorage.getItem(GFLAG)) { chosen = driveStore(); }
   try {
     if (window.claude && typeof window.claude.use === "function") {
       const [db, user] = await Promise.all([claude.use("db"), claude.use("user")]);
@@ -267,9 +347,17 @@ async function initStore() {
   store = chosen;
   $("storeNote").textContent = store.kind === "db"
     ? "찰나는 보미만 볼 수 있는 개인 공간에 저장돼요"
-    : "이 기기에만 저장돼요. 가끔 백업 파일로 내보내 두세요";
+    : store.kind === "drive"
+      ? "구글 드라이브의 내 앱 공간에 저장돼요. 이 기기에도 복사본이 남아요"
+      : "이 기기에만 저장돼요. 가끔 백업 파일로 내보내 두세요";
   $("backup").classList.toggle("on", store.kind === "local");
+  $("gRow").hidden = store.kind === "db";
+  setGBtn();
   store.start(render);
+  if (store.kind === "drive") {
+    const t = setInterval(() => { if (window.google && google.accounts) { clearInterval(t); connectDrive(false); } }, 300);
+    setTimeout(() => clearInterval(t), 15000);
+  }
 }
 
 /* ---------- backup (device storage only) ---------- */
