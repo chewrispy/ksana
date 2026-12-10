@@ -74,6 +74,8 @@ textarea::placeholder{color:var(--sub);opacity:.7}
 .tag{color:var(--accent)}
 .lnk{color:var(--accent);text-decoration:none;background:var(--accent-soft);border-radius:6px;padding:1px 6px;font-family:var(--sans);font-size:.82em;white-space:nowrap;max-width:100%;display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}
 .c-left{display:flex;align-items:center;gap:10px;min-width:0}
+.cues{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.cue{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--bg);border:1px dashed var(--line);color:var(--sub)}
 .attach{font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:5px 11px;white-space:nowrap}
 .card{cursor:pointer}
 .empty{text-align:center;color:var(--sub);font-size:14px;line-height:1.8;padding:50px 0;font-family:var(--serif)}
@@ -150,8 +152,15 @@ textarea::placeholder{color:var(--sub);opacity:.7}
   <section class="composer">
     <div class="reply-to" id="replyTo"><p id="replyText"></p><button id="replyX" aria-label="이어쓰기 취소">×</button></div>
     <textarea id="input" placeholder="지금 떠오른 생각" rows="4"></textarea>
+    <div class="cues" id="cues" aria-label="실마리 종류">
+      <button class="cue" type="button" data-cue="장소">📍 장소</button>
+      <button class="cue" type="button" data-cue="행위">🏃 행위</button>
+      <button class="cue" type="button" data-cue="온도">🌡 온도</button>
+      <button class="cue" type="button" data-cue="대상">🎯 대상</button>
+      <button class="cue" type="button" data-cue="조건">⛅ 조건</button>
+    </div>
     <div class="c-foot">
-      <div class="c-left"><button class="attach" id="pasteLink" type="button">🔗 링크</button><span class="hint" id="hint">#태그를 붙이면 묶여요</span></div>
+      <div class="c-left"><button class="attach" id="pasteLink" type="button">🔗 링크</button><span class="hint" id="hint">실마리는 여러 개 붙일 수 있어요 (예: #장소/신월여의지하차도 #행위/밤운전)</span></div>
       <button class="save" id="save" disabled>남기기</button>
     </div>
   </section>
@@ -402,6 +411,11 @@ $("pasteLink").addEventListener("click", async () => {
   const url = (clip.match(/https?:\/\/\S+/) || [])[0];
   if (url) { insertAtCursor(url); toast("링크를 붙였어요"); }
   else { input.focus(); toast(clip ? "복사한 내용에 링크가 없어요" : "링크를 복사한 뒤 눌러 주세요"); }
+});
+$("cues").addEventListener("click", e => {
+  const b = e.target.closest("[data-cue]");
+  if (!b) return;
+  insertAtCursor("#" + b.dataset.cue + "/");
 });
 $("replyX").addEventListener("click", () => setReply(null));
 $("echoX").addEventListener("click", () => $("echo").classList.remove("on"));
